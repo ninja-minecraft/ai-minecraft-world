@@ -12,6 +12,8 @@ const observation: Observation = {
   food: 20,
   inventory: [{ name: "oak_log", count: 2 }],
   nearbyEntities: [{ name: "wolf", distance: 4 }],
+  nearbyBlocks: { forward: [], back: [], left: [], right: [] },
+  lastMovement: null,
   timeOfDay: 1000,
   weather: "clear",
 };

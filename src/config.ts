@@ -13,6 +13,11 @@ const configSchema = z.object({
   dryRun: z
     .enum(["true", "false"])
     .transform((value) => value === "true"),
+  observationMode: z.enum(["game-data", "vision"]),
+  visionModel: z.string().min(1),
+  visionProvider: z.enum(["ollama", "anthropic"]),
+  claudeModel: z.string().min(1),
+  task: z.string().trim().min(1).max(2000).optional(),
 });
 
 export const config = configSchema.parse({
@@ -25,4 +30,9 @@ export const config = configSchema.parse({
   dataDirectory: process.env.DATA_DIRECTORY ?? "./data",
   thinkIntervalMs: process.env.THINK_INTERVAL_MS ?? "10000",
   dryRun: process.env.DRY_RUN ?? "true",
+  observationMode: process.env.OBSERVATION_MODE ?? "game-data",
+  visionModel: process.env.VISION_MODEL ?? "qwen3-vl:8b",
+  visionProvider: process.env.VISION_PROVIDER ?? "ollama",
+  claudeModel: process.env.CLAUDE_MODEL ?? "claude-sonnet-5-5",
+  task: process.env.AGENT_TASK,
 });

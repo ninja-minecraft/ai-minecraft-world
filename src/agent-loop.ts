@@ -2,7 +2,7 @@ import type { EventLedger } from "./event-ledger.js";
 import type { MemoryStore } from "./memory-store.js";
 import type { MinecraftClient } from "./minecraft-client.js";
 import type { OllamaPlanner } from "./ollama.js";
-import { decisionSchema } from "./types.js";
+import { decisionSchema, type Observation } from "./types.js";
 
 export interface AgentLoopOptions {
   character: string;
@@ -14,10 +14,11 @@ export interface AgentLoopOptions {
 export class AgentLoop {
   private timer: NodeJS.Timeout | null = null;
   private busy = false;
+  private lastMovement: Observation["lastMovement"] = null;
 
   constructor(
-    private readonly client: MinecraftClient,
-    private readonly planner: OllamaPlanner,
+    private readonly client: Pick<MinecraftClient, "observe" | "execute">,
+    private readonly planner: Pick<OllamaPlanner, "decide">,
     private readonly memoryStore: MemoryStore,
     private readonly ledger: EventLedger,
     private readonly options: AgentLoopOptions,
@@ -38,7 +39,7 @@ export class AgentLoop {
     if (this.busy) return;
     this.busy = true;
     try {
-      const observation = this.client.observe();
+      const observation = { ...this.client.observe(), lastMovement: this.lastMovement };
       const observationEvent = await this.ledger.append(
         "world.observed",
         this.options.character,
@@ -66,25 +67,47 @@ export class AgentLoop {
       );
       await this.ledger.append("decision.proposed", this.options.character, decision);
 
-      if (decision.memory) {
-        await this.memoryStore.remember(
-          this.options.character,
-          decision.memory.text,
-          decision.memory.importance,
-          observationEvent.id,
-        );
-      }
-
       if (this.options.dryRun) {
         await this.ledger.append("action.skipped", this.options.character, {
           reason: "dry-run",
           action: decision.action,
         });
       } else {
+        const before = decision.action.type === "move" ? this.client.observe().position : null;
         await this.client.execute(decision.action);
+        if (decision.action.type === "move" && before) {
+          const after = this.client.observe().position;
+          const horizontalDistance = Math.hypot(after.x - before.x, after.z - before.z);
+          this.lastMovement = {
+            direction: decision.action.direction,
+            horizontalDistance,
+            outcome: horizontalDistance < 0.05 ? "no_progress" : "moved",
+          };
+        } else if (decision.action.type === "look") {
+          this.lastMovement = null;
+        }
         await this.ledger.append("action.completed", this.options.character, {
           action: decision.action,
+          ...(decision.action.type === "move" ? { movement: this.lastMovement } : {}),
         });
+      }
+
+      if (decision.memory) {
+        const unverifiedMove = decision.action.type === "move" &&
+          (this.options.dryRun || this.lastMovement?.outcome === "no_progress");
+        if (unverifiedMove) {
+          await this.ledger.append("memory.skipped", this.options.character, {
+            reason: this.options.dryRun ? "dry-run-movement-unverified" : "movement-not-confirmed",
+            text: decision.memory.text,
+          });
+        } else {
+          await this.memoryStore.remember(
+            this.options.character,
+            decision.memory.text,
+            decision.memory.importance,
+            observationEvent.id,
+          );
+        }
       }
     } catch (error) {
       await this.ledger.append("system.failed", this.options.character, {

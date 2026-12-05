@@ -49,14 +49,14 @@ export class MemoryStore {
 
   async retrieve(
     character: string,
-    observation: Observation,
+    observation: Observation | null,
     limit = 6,
     now = new Date(),
   ): Promise<RetrievedMemory[]> {
     const context = [
-      ...observation.inventory.map((item) => item.name),
-      ...observation.nearbyEntities.map((entity) => entity.name),
-      observation.weather,
+      ...(observation?.inventory.map((item) => item.name) ?? []),
+      ...(observation?.nearbyEntities.map((entity) => entity.name) ?? []),
+      observation?.weather ?? "",
     ]
       .join(" ")
       .toLowerCase();
