@@ -1,0 +1,1167 @@
+{
+  "name": "Shorts uploader",
+  "nodes": [
+    {
+      "id": "f3bd1a59-e8fb-452d-8238-d0c50820c810",
+      "name": "Google Drive Trigger — Shorts to post",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        -900,
+        0
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "={{ $env.SHORTS_DRIVE_FOLDER_ID }}",
+          "mode": "id"
+        },
+        "event": "fileCreated",
+        "options": {
+          "fileType": "all"
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "IT5OcWQrfv0BjbV9",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "id": "8fb437fa-fe7c-4a0e-8c0b-a818a822cf14",
+      "name": "Only MP4 files",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        -680,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ef0c0426-07e5-48ee-be6e-80ceece266ad",
+              "leftValue": "={{ $json.name }}",
+              "rightValue": ".mp4",
+              "operator": {
+                "type": "string",
+                "operation": "endsWith"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ff6bbad7-d436-4697-9aa0-852569f50a26",
+      "name": "Prepare Pair Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -460,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const file = $input.item.json;\nconst name = String(file.name || '').trim();\nconst baseName = name.replace(/\\.mp4$/i, '');\nconst jsonName = `${baseName}.json`;\nconst sourceFolderId = Array.isArray(file.parents) && file.parents.length ? file.parents[0] : null;\nif (!sourceFolderId) throw new Error('Drive event did not include a parent folder ID');\nconst escapeDrive = (value) => value.replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\");\nreturn {\n  json: {\n    mp4FileId: file.id,\n    mp4Name: name,\n    driveLink: file.webViewLink || `https://drive.google.com/file/d/${file.id}/view`,\n    baseName,\n    jsonName,\n    sourceFolderId,\n    metadataFileId: null,\n    metadataFound: false,\n    alreadyUploaded: Boolean(file.appProperties?.n8nShortsUploaded),\n    uploadedVideoId: file.appProperties?.n8nShortsUploaded || null,\n    title: baseName,\n    description: '',\n    tags: [],\n    jsonQuery: `name = '${escapeDrive(jsonName)}' and '${sourceFolderId}' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'`,\n  },\n};"
+      }
+    },
+    {
+      "id": "78d479e5-6a4d-4c2d-a689-768efb1b3d97",
+      "name": "Wait for metadata",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.2,
+      "position": [
+        -240,
+        0
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 10,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "ea9c4422-1917-4b2a-9bad-0afeba326467",
+      "name": "Find metadata JSON",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        -20,
+        0
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "fileFolder",
+        "operation": "search",
+        "searchMethod": "query",
+        "queryString": "={{ $json.jsonQuery }}",
+        "returnAll": false,
+        "limit": 1,
+        "filter": {
+          "folderId": {
+            "__rl": true,
+            "value": "={{ $env.SHORTS_DRIVE_FOLDER_ID }}",
+            "mode": "id"
+          },
+          "whatToSearch": "files"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "IT5OcWQrfv0BjbV9",
+          "name": "Google Drive account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "ac57f5a0-a894-4ed4-8dfd-644fc09987fc",
+      "name": "Metadata found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        200,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "18b0d63e-92b8-442f-8a39-8190634abdbb",
+              "leftValue": "={{ $json.id || \"\" }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2bb0bf7f-f85f-4968-b7f4-a683541ae5e7",
+      "name": "Wait before retry",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.2,
+      "position": [
+        420,
+        140
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 10,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "d8f344ad-3c7c-4f43-8333-69fdf6817c08",
+      "name": "Retry metadata JSON",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        640,
+        140
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "fileFolder",
+        "operation": "search",
+        "searchMethod": "query",
+        "queryString": "={{ $(\"Prepare Pair Context\").first().json.jsonQuery }}",
+        "returnAll": false,
+        "limit": 1,
+        "filter": {
+          "folderId": {
+            "__rl": true,
+            "value": "={{ $env.SHORTS_DRIVE_FOLDER_ID }}",
+            "mode": "id"
+          },
+          "whatToSearch": "files"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "IT5OcWQrfv0BjbV9",
+          "name": "Google Drive account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "aa3699f6-1b3e-4c83-a597-6a280c98dae5",
+      "name": "Metadata found on retry?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        860,
+        140
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "40a7c448-c0a2-4b70-aac1-13f0367875dc",
+              "leftValue": "={{ $json.id || \"\" }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f9573030-ae82-45eb-ad2a-4f7b814cb822",
+      "name": "Download metadata JSON",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        420,
+        -100
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "file",
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {
+          "binaryPropertyName": "data"
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "IT5OcWQrfv0BjbV9",
+          "name": "Google Drive account"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "5a4d728a-39c1-4725-b8ab-b44bdf385c05",
+      "name": "Extract metadata JSON",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        640,
+        -100
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "binaryPropertyName": "data",
+        "destinationKey": "data",
+        "options": {
+          "keepSource": "json"
+        }
+      }
+    },
+    {
+      "id": "c4cd06c5-f116-4f53-938c-93f87c61c32d",
+      "name": "Validate metadata",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        860,
+        -100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const pair = $('Prepare Pair Context').first().json;\nconst row = $input.first().json;\nconst metadata = row.data;\nif (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) throw new Error('Metadata JSON must contain an object');\nif (metadata.title !== undefined && typeof metadata.title !== 'string') throw new Error('Metadata title must be a string');\nif (metadata.description !== undefined && typeof metadata.description !== 'string') throw new Error('Metadata description must be a string');\nif (metadata.tags !== undefined && (!Array.isArray(metadata.tags) || metadata.tags.some(tag => typeof tag !== 'string'))) throw new Error('Metadata tags must be an array of strings');\nreturn [{ json: {\n  ...pair,\n  metadataFileId: row.id,\n  metadataFound: true,\n  title: metadata.title?.trim() || pair.baseName,\n  description: metadata.description || '',\n  tags: metadata.tags || [],\n} }];"
+      }
+    },
+    {
+      "id": "c5a60439-9f9c-4c29-a21c-adf08f1eab15",
+      "name": "Use filename fallback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        140
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const pair = $('Prepare Pair Context').first().json;\nreturn [{ json: { ...pair, metadataFileId: null, metadataFound: false, title: pair.baseName, description: '', tags: [] } }];"
+      }
+    },
+    {
+      "id": "74e4d334-0193-4cb0-86f9-7700d17b5ce3",
+      "name": "Download MP4",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1920,
+        -100
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "file",
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $(\"Ready to upload\").first().json.mp4FileId }}",
+          "mode": "id"
+        },
+        "options": {
+          "binaryPropertyName": "data"
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "IT5OcWQrfv0BjbV9",
+          "name": "Google Drive account"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "b7a53f5b-aeca-4417-b143-4db97c089577",
+      "name": "Upload Short — Public",
+      "type": "n8n-nodes-base.youTube",
+      "typeVersion": 1,
+      "position": [
+        2140,
+        -100
+      ],
+      "parameters": {
+        "resource": "video",
+        "operation": "upload",
+        "title": "={{ $(\"Ready to upload\").first().json.title }}",
+        "regionCode": "IN",
+        "categoryId": "20",
+        "binaryProperty": "data",
+        "options": {
+          "description": "={{ $(\"Ready to upload\").first().json.description }}",
+          "privacyStatus": "public",
+          "tags": "={{ $(\"Ready to upload\").first().json.tags.join(\", \") }}",
+          "notifySubscribers": false,
+          "selfDeclaredMadeForKids": false
+        }
+      },
+      "credentials": {
+        "youTubeOAuth2Api": {
+          "id": "1o1QAImq2ikMx1qe",
+          "name": "YouTube account"
+        }
+      },
+      "onError": "stopWorkflow",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 10000
+    },
+    {
+      "id": "80066883-07f5-4896-8d60-a826a7dc43ee",
+      "name": "Find Posted folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2580,
+        -100
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "fileFolder",
+        "operation": "search",
+        "searchMethod": "query",
+        "queryString": "name = 'Posted' and '={{ $env.SHORTS_DRIVE_FOLDER_ID }}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+        "returnAll": false,
+        "limit": 1,
+        "filter": {
+          "folderId": {
+            "__rl": true,
+            "value": "={{ $env.SHORTS_DRIVE_FOLDER_ID }}",
+            "mode": "id"
+          },
+          "whatToSearch": "folders"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "IT5OcWQrfv0BjbV9",
+          "name": "Google Drive account"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "2d86e98b-0343-4301-9ffd-7f5841a322aa",
+      "name": "Posted folder exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2800,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "53ba8803-65b8-486e-a37e-27b8364b358a",
+              "leftValue": "={{ $json.id || \"\" }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "77038937-f1bf-4b92-8fdd-cfaf2e7ce7bc",
+      "name": "Use existing Posted folder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3020,
+        -180
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "return { json: { postedFolderId: $json.id } };"
+      }
+    },
+    {
+      "id": "ade913ec-b7de-4bef-aaba-9817756b697c",
+      "name": "Create Posted folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        3020,
+        0
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "folder",
+        "operation": "create",
+        "name": "Posted",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $env.SHORTS_DRIVE_FOLDER_ID }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "IT5OcWQrfv0BjbV9",
+          "name": "Google Drive account"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "05247d19-60c9-4b26-8f8f-2656b50ddd2e",
+      "name": "Use new Posted folder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3240,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "return { json: { postedFolderId: $json.id } };"
+      }
+    },
+    {
+      "id": "93c8285b-d47c-4448-9cdd-0a06922e3429",
+      "name": "Move metadata too?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3460,
+        -80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "14dffe92-aac4-49c9-9a6d-bbd97e509bc1",
+              "leftValue": "={{ $(\"Download MP4\").first().json.metadataFound }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8d8a74de-fc1b-45db-81c6-22033c69e954",
+      "name": "Move metadata JSON",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        3680,
+        -160
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "file",
+        "operation": "move",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $(\"Download MP4\").first().json.metadataFileId }}",
+          "mode": "id"
+        },
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $json.postedFolderId }}",
+          "mode": "id"
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "IT5OcWQrfv0BjbV9",
+          "name": "Google Drive account"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "a4fbd3a6-7eb2-468f-b107-6767d96d7b91",
+      "name": "Move MP4 after metadata",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        3900,
+        -160
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "file",
+        "operation": "move",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $(\"Download MP4\").first().json.mp4FileId }}",
+          "mode": "id"
+        },
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $(\"Move metadata too?\").first().json.postedFolderId }}",
+          "mode": "id"
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "IT5OcWQrfv0BjbV9",
+          "name": "Google Drive account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "2adfd57c-35ca-4028-b989-7f3a95b33d1a",
+      "name": "Move MP4 only",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        3680,
+        0
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "file",
+        "operation": "move",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $(\"Download MP4\").first().json.mp4FileId }}",
+          "mode": "id"
+        },
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $json.postedFolderId }}",
+          "mode": "id"
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "IT5OcWQrfv0BjbV9",
+          "name": "Google Drive account"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "4f0cc8c7-c00a-40a6-86b1-134136a5187f",
+      "name": "Rollback metadata JSON",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        4120,
+        -100
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "file",
+        "operation": "move",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $(\"Download MP4\").first().json.metadataFileId }}",
+          "mode": "id"
+        },
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $(\"Download MP4\").first().json.sourceFolderId }}",
+          "mode": "id"
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "IT5OcWQrfv0BjbV9",
+          "name": "Google Drive account"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "6ab0f020-9873-4768-ae51-d574f2977bf8",
+      "name": "Fail visibly after rollback",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        4340,
+        -100
+      ],
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "MP4 move failed after upload. Metadata JSON was moved back; files were not fully posted."
+      }
+    },
+    {
+      "id": "f6e013e5-6b53-436f-b4f4-da7c8171a7f4",
+      "name": "Ready to upload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [{ json: $input.first().json }];"
+      }
+    },
+    {
+      "id": "792e398b-99be-47cd-b342-220318fadc9b",
+      "name": "Already uploaded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1260,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "d7fd0ce5-0e7b-436c-85b3-df75bed53b6b",
+              "leftValue": "={{ $json.alreadyUploaded }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f72e04bc-c882-4b0f-b662-8d1797a1f1e5",
+      "name": "Record upload on Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2360,
+        -100
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "file",
+        "operation": "update",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $(\"Ready to upload\").first().json.mp4FileId }}",
+          "mode": "id"
+        },
+        "changeFileContent": false,
+        "newUpdatedFileName": "",
+        "options": {
+          "appPropertiesUi": {
+            "appPropertyValues": [
+              {
+                "key": "n8nShortsUploaded",
+                "value": "={{ $json.uploadId }}"
+              }
+            ]
+          },
+          "fields": [
+            "id",
+            "name",
+            "appProperties"
+          ]
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "IT5OcWQrfv0BjbV9",
+          "name": "Google Drive account"
+        }
+      },
+      "onError": "stopWorkflow",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Google Drive Trigger — Shorts to post": {
+      "main": [
+        [
+          {
+            "node": "Only MP4 files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only MP4 files": {
+      "main": [
+        [
+          {
+            "node": "Prepare Pair Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Pair Context": {
+      "main": [
+        [
+          {
+            "node": "Wait for metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for metadata": {
+      "main": [
+        [
+          {
+            "node": "Find metadata JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find metadata JSON": {
+      "main": [
+        [
+          {
+            "node": "Metadata found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Metadata found?": {
+      "main": [
+        [
+          {
+            "node": "Download metadata JSON",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait before retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait before retry": {
+      "main": [
+        [
+          {
+            "node": "Retry metadata JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry metadata JSON": {
+      "main": [
+        [
+          {
+            "node": "Metadata found on retry?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Metadata found on retry?": {
+      "main": [
+        [
+          {
+            "node": "Download metadata JSON",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Use filename fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download metadata JSON": {
+      "main": [
+        [
+          {
+            "node": "Extract metadata JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract metadata JSON": {
+      "main": [
+        [
+          {
+            "node": "Validate metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate metadata": {
+      "main": [
+        [
+          {
+            "node": "Ready to upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use filename fallback": {
+      "main": [
+        [
+          {
+            "node": "Ready to upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download MP4": {
+      "main": [
+        [
+          {
+            "node": "Upload Short — Public",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Posted folder": {
+      "main": [
+        [
+          {
+            "node": "Posted folder exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Posted folder exists?": {
+      "main": [
+        [
+          {
+            "node": "Use existing Posted folder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Posted folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use existing Posted folder": {
+      "main": [
+        [
+          {
+            "node": "Move metadata too?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Posted folder": {
+      "main": [
+        [
+          {
+            "node": "Use new Posted folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use new Posted folder": {
+      "main": [
+        [
+          {
+            "node": "Move metadata too?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move metadata too?": {
+      "main": [
+        [
+          {
+            "node": "Move metadata JSON",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Move MP4 only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move metadata JSON": {
+      "main": [
+        [
+          {
+            "node": "Move MP4 after metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move MP4 after metadata": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Rollback metadata JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move MP4 only": {
+      "main": [
+        []
+      ]
+    },
+    "Rollback metadata JSON": {
+      "main": [
+        [
+          {
+            "node": "Fail visibly after rollback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ready to upload": {
+      "main": [
+        [
+          {
+            "node": "Already uploaded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already uploaded?": {
+      "main": [
+        [
+          {
+            "node": "Find Posted folder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Download MP4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record upload on Drive": {
+      "main": [
+        [
+          {
+            "node": "Find Posted folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Short — Public": {
+      "main": [
+        [
+          {
+            "node": "Record upload on Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "Asia/Kolkata",
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "pinData": {}
+}

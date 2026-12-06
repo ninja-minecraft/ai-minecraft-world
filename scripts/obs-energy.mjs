@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const SOURCE_NAME = "Boop Rig Energy This Month";
 const SCENE_NAME = "main";
-const REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const REFRESH_INTERVAL_MS = 2 * 60 * 60 * 1000;
 const STREAM_CHECK_INTERVAL_MS = 30 * 1000;
 const STALE_AFTER_MS = 12 * 60 * 60 * 1000;
 

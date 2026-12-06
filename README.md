@@ -231,7 +231,7 @@ It reads the local collector snapshot, shows `Rig energy <month>: <kWh>`,
 and internally requires partial-tracking metadata rather than treating it as
 a complete utility month. The public label is shortened to
 `Rig energy consumption <month>: <kWh>`. The service refreshes immediately when OBS becomes available, when a
-YouTube stream transitions from stopped to active, and every six hours.
+YouTube stream transitions from stopped to active, and every two hours.
 It never starts or restarts streaming.
 
 Valid readings are cached privately in `data/energy/obs-energy-cache.json`.
