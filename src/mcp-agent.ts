@@ -66,12 +66,13 @@ export async function runMcpAgent(
   tools: McpTool[],
   ledger: EventLedger,
   options: {
-    maxTurns: number; maxToolCalls?: number; workArea?: WorkArea; signal: AbortSignal;
+    maxTurns: number | null; maxToolCalls?: number | null; workArea?: WorkArea; signal: AbortSignal;
     chatLog?: McpChatLog; modelLabel?: string;
   },
 ): Promise<string> {
   let calls = 0;
-  for (let turn = 0; turn < options.maxTurns; turn++) {
+  const maxToolCalls = options.maxToolCalls === undefined ? 24 : options.maxToolCalls;
+  for (let turn = 0; options.maxTurns === null || turn < options.maxTurns; turn++) {
     options.signal.throwIfAborted();
     const reply = await session.next(options.signal);
     options.signal.throwIfAborted();
@@ -82,7 +83,7 @@ export async function runMcpAgent(
     const results: ToolResult[] = [];
     for (const call of reply.calls) {
       options.signal.throwIfAborted();
-      if (++calls > (options.maxToolCalls ?? 24)) {
+      if (++calls > (maxToolCalls ?? Infinity)) {
         throw new Error("MCP tool-call budget exhausted; task not confirmed complete.");
       }
       await ledger.append("tool.requested", "Boop", call);

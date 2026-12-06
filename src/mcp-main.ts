@@ -25,6 +25,7 @@ async function main(): Promise<void> {
       "max-output-tokens": { type: "string", default: "2048" },
       temperature: { type: "string", default: "0.2" },
       "timeout-seconds": { type: "string", default: "120" },
+      unlimited: { type: "boolean", default: false },
       "allow-actions": { type: "boolean", default: false },
       "list-tools": { type: "boolean", default: false },
       "chat-log-player": { type: "string", default: process.env.MINECRAFT_CHAT_LOG_PLAYER },
@@ -48,11 +49,14 @@ async function main(): Promise<void> {
     "max-output-tokens": z.coerce.number().int().min(128).max(65536),
     temperature: z.coerce.number().min(0).max(2),
     "timeout-seconds": z.coerce.number().int().min(1).max(7200),
+    unlimited: z.boolean(),
     "allow-actions": z.boolean(),
     "list-tools": z.boolean(),
     "chat-log-player": z.string().regex(/^[A-Za-z0-9_]{3,16}$/).optional(),
     "chat-log-fifo": z.string().min(1).optional(),
-  }).refine((value) => value.provider !== "ollama"
+  }).refine((value) => !value.unlimited || value.provider === "ollama",
+    "--unlimited is only available for the local Ollama provider.")
+    .refine((value) => value.provider !== "ollama"
     || value["max-output-tokens"] < value["context-length"],
   "Local output tokens must be fewer than context tokens to leave room for the prompt.").parse(values);
   if (options["chat-log-fifo"] && !options["chat-log-player"]) {
@@ -65,8 +69,12 @@ async function main(): Promise<void> {
   if (!options["list-tools"] && options.provider === "anthropic" && !process.env.ANTHROPIC_API_KEY?.trim()) {
     throw new Error("ANTHROPIC_API_KEY is required; load the private credential environment file.");
   }
+  const maxTurns = options.unlimited ? null : options["max-turns"];
+  const maxToolCalls = options.unlimited ? null : options["max-tool-calls"];
+  const timeoutSeconds = options.unlimited ? null : options["timeout-seconds"];
   const controller = new AbortController();
-  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(options["timeout-seconds"] * 1000)]);
+  const signal = timeoutSeconds === null ? controller.signal
+    : AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutSeconds * 1000)]);
   const stop = (): void => controller.abort();
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
@@ -127,11 +135,11 @@ async function main(): Promise<void> {
       });
     await ledger.append("system.started", "Boop", {
       mode: "mcp", provider: options.provider, model, task,
-      allowActions: options["allow-actions"], maxTurns: options["max-turns"],
-      maxToolCalls: options["max-tool-calls"],
+      allowActions: options["allow-actions"], maxTurns,
+      maxToolCalls,
       workArea: options["work-area"] ?? null,
       chatLogPlayer: options["chat-log-player"] ?? null,
-      timeoutSeconds: options["timeout-seconds"], tools: tools.map((tool) => tool.name),
+      timeoutSeconds, tools: tools.map((tool) => tool.name),
       localGeneration: options.provider === "ollama" ? {
         contextLength: options["context-length"],
         maxOutputTokens: options["max-output-tokens"],
@@ -139,7 +147,7 @@ async function main(): Promise<void> {
       } : null,
     });
     await runMcpAgent(client, session, tools, ledger, {
-      maxTurns: options["max-turns"], maxToolCalls: options["max-tool-calls"],
+      maxTurns, maxToolCalls,
       workArea: options["work-area"], signal,
       chatLog, modelLabel: options.provider === "anthropic" ? "Claude" : "Ollama",
     });

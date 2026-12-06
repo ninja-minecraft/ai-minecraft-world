@@ -315,7 +315,39 @@ test("stopping an MCP run prevents a late model tool call", async (t) => {
       return { text: "", calls: [call] };
     },
     addResults: () => assert.fail("no tools should complete"),
-  }, tools, await EventLedger.create(directory), { maxTurns: 2, signal: controller.signal }), { name: "AbortError" });
+  }, tools, await EventLedger.create(directory), {
+    maxTurns: null, maxToolCalls: null, signal: controller.signal,
+  }), { name: "AbortError" });
+});
+
+test("unlimited MCP runs exceed 250 turns and tool calls but still finish on a model reply", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "ai-world-mcp-unlimited-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.mock.method(console, "log", () => {});
+  let turns = 0;
+  let executions = 0;
+  const result = await runMcpAgent({
+    callTool: async () => {
+      executions++;
+      return { content: [{ type: "text", text: "Current position: (0, 64, 0)" }] };
+    },
+  }, {
+    next: async () => ++turns <= 251
+      ? { text: "", calls: [call] } : { text: "Finished.", calls: [] },
+    addResults: () => {},
+  }, tools, await EventLedger.create(directory), {
+    maxTurns: null, maxToolCalls: null, signal: new AbortController().signal,
+  });
+  assert.equal(result, "Finished.");
+  assert.equal(executions, 251);
+  assert.equal(turns, 252);
+});
+
+test("the paid MCP provider rejects unlimited operation before connecting", () => {
+  assert.throws(() => execFileSync(process.execPath, [
+    "--import", "tsx", "src/mcp-main.ts", "--provider", "anthropic",
+    "--unlimited", "--task", "Check position.",
+  ], { stdio: ["ignore", "pipe", "pipe"] }), /only available for the local Ollama provider/);
 });
 
 test("MCP stops at its turn bound instead of continuing tool execution", async (t) => {
